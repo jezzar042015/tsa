@@ -1,0 +1,15 @@
+{
+  // Service worker: WebWorker libs instead of DOM. It imports `@/db` for the /maps/ route.
+  "extends": "@vue/tsconfig/tsconfig.json",
+  "include": ["src/sw.ts"],
+  "compilerOptions": {
+    "strict": true,
+    "lib": ["ESNext", "WebWorker"],
+    "types": ["vite/client", "vite-plugin-pwa/info"],
+    "paths": {
+      "@/*": ["./src/*"]
+    },
+    "noEmit": true,
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.sw.tsbuildinfo"
+  }
+}
