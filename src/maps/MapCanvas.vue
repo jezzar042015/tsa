@@ -8,7 +8,8 @@ import { kindOf } from './layers'
 /**
  * The shared d3-geo map (territory detail viewer and the coverage map), drawn offline as
  * SVG. Mercator fitted to the card; +/−, Reset, the mouse wheel (up zooms in, down zooms out),
- * drag to pan (pointer events, so touch works) and double-click / double-tap to zoom in.
+ * drag to pan (pointer events, so touch works), two-finger pinch to zoom (around the fingers,
+ * panning with them) and double-click / double-tap to zoom in.
  * "Full screen" expands the map to fill the window (not the browser's full-screen mode);
  * the same button or Escape brings it back. Labels stay the same size when zooming.
  * Polygons are rewound for d3 (see `rewindGeometry`). `detail` shapes draw each feature in
@@ -240,8 +241,70 @@ function local(e: PointerEvent | WheelEvent) {
   return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) }
 }
 
+/** Every pointer down on the map (client coordinates), for pinch zoom. */
+const pointers = new Map<number, { x: number; y: number }>()
+/** Two fingers down: the distance and midpoint between them when the pinch began, and the view then. */
+let pinch: { ids: [number, number]; dist: number; mid: { x: number; y: number }; view: { k: number; x: number; y: number } } | null =
+  null
+
+function pinchGeometry(ids: [number, number]) {
+  const a = pointers.get(ids[0])!
+  const b = pointers.get(ids[1])!
+  const r = svg.value?.getBoundingClientRect()
+  return {
+    dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    mid: { x: (a.x + b.x) / 2 - (r?.left ?? 0), y: (a.y + b.y) / 2 - (r?.top ?? 0) },
+  }
+}
+
+function startPinch() {
+  const ids = [...pointers.keys()].slice(0, 2) as [number, number]
+  pinch = { ids, ...pinchGeometry(ids), view: { ...view.value } }
+  // A pinch is never a tap or a drag.
+  drag.value = null
+  lastTap = { time: 0, x: 0, y: 0 }
+}
+
+/** Pinch: scale by how far the fingers spread, keeping the map point under them between them. */
+function movePinch() {
+  if (!pinch) return
+  const { dist, mid } = pinchGeometry(pinch.ids)
+  const start = pinch.view
+  const k = Math.min(MAX_K, Math.max(MIN_K, start.k * (dist / pinch.dist)))
+  if (k <= MIN_K) {
+    view.value = { k: 1, x: 0, y: 0 }
+    return
+  }
+  // The map point that was under the starting midpoint.
+  const mx = (pinch.mid.x - start.x) / start.k
+  const my = (pinch.mid.y - start.y) / start.k
+  view.value = { k, x: mid.x - mx * k, y: mid.y - my * k }
+}
+
+function endPointer(e: PointerEvent) {
+  pointers.delete(e.pointerId)
+  if (!pinch?.ids.includes(e.pointerId)) return false
+  pinch = null
+  // One finger still down: it carries on panning from here (and lifting it isn't a tap).
+  const [id, p] = [...pointers.entries()][0] ?? []
+  if (id !== undefined && p) {
+    drag.value = { id, startX: p.x, startY: p.y, x: view.value.x, y: view.value.y, moved: true, shape: null }
+  }
+  return true
+}
+
 function onDown(e: PointerEvent) {
   if (e.button !== 0) return
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (pointers.size > 1) {
+    if (!pinch && pointers.size === 2) startPinch()
+    try {
+      svg.value?.setPointerCapture?.(e.pointerId)
+    } catch {
+      // See below.
+    }
+    return
+  }
   const shape = (e.target as Element | null)?.closest?.('[data-shape]')?.getAttribute('data-shape') ?? null
   drag.value = { id: e.pointerId, startX: e.clientX, startY: e.clientY, x: view.value.x, y: view.value.y, moved: false, shape }
   try {
@@ -252,6 +315,11 @@ function onDown(e: PointerEvent) {
 }
 
 function onMove(e: PointerEvent) {
+  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (pinch) {
+    if (pinch.ids.includes(e.pointerId)) movePinch()
+    return
+  }
   const d = drag.value
   if (!d || d.id !== e.pointerId) return
   const dx = e.clientX - d.startX
@@ -261,7 +329,12 @@ function onMove(e: PointerEvent) {
   view.value = { ...view.value, x: d.x + dx, y: d.y + dy }
 }
 
+function onCancel(e: PointerEvent) {
+  if (!endPointer(e) && drag.value?.id === e.pointerId) drag.value = null
+}
+
 function onUp(e: PointerEvent) {
+  if (endPointer(e)) return
   const d = drag.value
   drag.value = null
   if (!d || d.id !== e.pointerId || d.moved) return
@@ -436,7 +509,7 @@ defineExpose({ zoomAt, reset })
       @pointerdown="onDown"
       @pointermove="onMove"
       @pointerup="onUp"
-      @pointercancel="drag = null"
+      @pointercancel="onCancel"
       @pointerover="onOver"
       @pointerleave="hovered = null"
       @keydown="onKey"

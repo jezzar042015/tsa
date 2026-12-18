@@ -261,7 +261,8 @@ Cover every territory each service year. The dashboard shows:
   numbers may be strings) or defaults: grey polygons, ink lines, 3px dots. +/−, Reset, mouse
   wheel (up zooms in, down zooms out, around the pointer; fully out the page scrolls), Full
   screen (the map fills the window, teleported to the body; not browser full-screen; the
-  button or Escape exits, before any sheet underneath sees Escape), drag,
+  button or Escape exits, before any sheet underneath sees Escape), drag, two-finger pinch
+  (zooms around the fingers and pans with them; one finger left keeps panning),
   double-tap (pointer events). Detail card: "5 layers · 62 houses" (a House/Houses layer counts
   its features), layer chips to toggle details (boundary always on), Replace map, Delete map,
   Edit in mapshaper (desktop; opens the `.msx` source when there is one, history included, else

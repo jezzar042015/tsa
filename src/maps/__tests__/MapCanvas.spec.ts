@@ -200,6 +200,33 @@ describe('nearby territories', () => {
   })
 })
 
+describe('pinch', () => {
+  it('zooms in and out with two fingers, and a pinch is never a tap', async () => {
+    wrapper = mount(TerritoryMapView, { props: { layers: [loaded('B', 'boundary', square)], code: 'ALEJD' } })
+    const svg = wrapper.find('svg[role="img"]')
+    const scale = () =>
+      Number(/scale\(([\d.]+)\)/.exec(wrapper!.find('svg g[transform]').attributes('transform')!)![1])
+    const ev = (type: string, pointerId: number, clientX: number) =>
+      svg.trigger(type, { button: 0, pointerId, clientX, clientY: 100 })
+
+    await ev('pointerdown', 1, 100)
+    await ev('pointerdown', 2, 140)
+    // Fingers spread from 40px to 160px apart: 4× zoom.
+    await ev('pointermove', 2, 260)
+    expect(scale()).toBeCloseTo(4)
+    // Back together a little: 2×.
+    await ev('pointermove', 2, 180)
+    expect(scale()).toBeCloseTo(2)
+    // Pinching in past fully out stops at 1.
+    await ev('pointermove', 2, 105)
+    expect(scale()).toBe(1)
+
+    await ev('pointerup', 2, 105)
+    await ev('pointerup', 1, 100)
+    expect(wrapper.emitted('select')).toBeUndefined()
+  })
+})
+
 describe('mouse wheel', () => {
   it('zooms in on scroll up and out on scroll down; fully out, the page scrolls', async () => {
     wrapper = mount(TerritoryMapView, { props: { layers: [loaded('B', 'boundary', square)], code: 'ALEJD' } })
